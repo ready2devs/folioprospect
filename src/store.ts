@@ -113,6 +113,7 @@ function saveNwSettings(settings: NwSettings): void {
 // localStorage como caché. La marca de tiempo vive en una clave aparte para
 // no cambiar el formato histórico de `fp.nwSettings.v1`.
 const NW_META_KEY = 'fp.nwSettings.v1.meta';
+const NW_PERSISTENCE_KEY = 'fp.nwSettings.v1.persistence';
 
 function loadNwUpdatedAt(): number {
   if (typeof window === 'undefined') return 0;
@@ -132,6 +133,52 @@ function saveNwUpdatedAt(updatedAt: number): void {
   } catch {
     // ignore storage errors
   }
+}
+
+function loadNwPersistence(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(NW_PERSISTENCE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveNwPersistence(mode: 'local' | 'kv'): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(NW_PERSISTENCE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Decides how `hydrateNwSettings` reconciles `localStorage` vs server `nwSettings`.
+ * Switching between `local` and `kv` persistence on localhost never pushes stale
+ * localStorage into production Redis.
+ */
+export function resolveNwHydrationAction(params: {
+  serverStored: { data?: NwSettings; updatedAt?: number } | null;
+  localTs: number;
+  prevPersistence: string | null;
+  currentPersistence: 'local' | 'kv' | null;
+}): 'adopt_server' | 'push_local' | 'noop' {
+  const { serverStored, localTs, prevPersistence, currentPersistence } = params;
+  if (currentPersistence && prevPersistence && prevPersistence !== currentPersistence) {
+    return serverStored?.data ? 'adopt_server' : 'noop';
+  }
+  if (!serverStored) {
+    return 'push_local';
+  }
+  const serverTs = Number(serverStored.updatedAt) || 0;
+  if (serverTs > localTs && serverStored.data) {
+    return 'adopt_server';
+  }
+  if (localTs > serverTs) {
+    return 'push_local';
+  }
+  return 'noop';
 }
 
 /** Mismo criterio de «móvil» que usa el layout (useIsMobile(1023)). */
@@ -155,6 +202,7 @@ export interface AppState {
   fxRates: Record<CurrencyCode, number>;
   argFx: ArgFxResponse | null;
   nwSettings: NwSettings;
+  persistenceMode: 'local' | 'kv' | null;
   pricingMode: 'tv_snapshot' | 'live';
   portfolioScope: 'personal' | 'overview';
   rightState: RightPanelState;
@@ -284,6 +332,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   fxRates: { USD: 1, ARS: 1185, EUR: 0.92 },
   argFx: DEFAULT_ARG_FX,
   nwSettings: loadNwSettings(),
+  persistenceMode: null,
   pricingMode: 'live',
   portfolioScope: 'personal',
   rightState: 'market', // Estado 1 por defecto al iniciar según especificación
@@ -518,27 +567,46 @@ export const useAppStore = create<AppState>((set, get) => ({
     }
   },
   hydrateNwSettings: async () => {
+    let currentPersistence: 'local' | 'kv' | null = null;
     try {
+      const hRes = await fetch('/api/health');
+      if (hRes.ok) {
+        const h = await hRes.json();
+        if (h?.persistence === 'local' || h?.persistence === 'kv') {
+          currentPersistence = h.persistence;
+          set({ persistenceMode: currentPersistence });
+        }
+      }
+    } catch {
+      // Sin conexión: continúa con el modo actual
+    }
+    try {
+      const prevPersistence = loadNwPersistence();
       const r = await fetch('/api/settings/nw');
-      if (!r.ok) return;
-      const stored = await r.json();
-      const localTs = loadNwUpdatedAt();
-      if (!stored) {
-        // Servidor vacío: primera sincronización, sube lo local.
-        const ts = localTs || Date.now();
-        if (!localTs) saveNwUpdatedAt(ts);
-        void get().syncNwSettingsToServer(get().nwSettings, ts);
+      if (!r.ok) {
+        if (currentPersistence) saveNwPersistence(currentPersistence);
         return;
       }
-      const serverTs = Number(stored.updatedAt) || 0;
-      if (serverTs > localTs && stored.data) {
+      const stored = await r.json();
+      const localTs = loadNwUpdatedAt();
+      const action = resolveNwHydrationAction({
+        serverStored: stored,
+        localTs,
+        prevPersistence,
+        currentPersistence,
+      });
+      if (action === 'adopt_server' && stored?.data) {
+        const serverTs = Number(stored.updatedAt) || Date.now();
         const adopted: NwSettings = { ...DEFAULT_NW_SETTINGS, ...stored.data };
         saveNwSettings(adopted);
         saveNwUpdatedAt(serverTs);
         set({ nwSettings: adopted });
-      } else if (localTs > serverTs) {
-        void get().syncNwSettingsToServer(get().nwSettings, localTs);
+      } else if (action === 'push_local') {
+        const ts = localTs || Date.now();
+        if (!localTs) saveNwUpdatedAt(ts);
+        void get().syncNwSettingsToServer(get().nwSettings, ts);
       }
+      if (currentPersistence) saveNwPersistence(currentPersistence);
     } catch {
       // Sin conexión: se sigue con la caché local.
     }

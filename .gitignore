@@ -32,5 +32,6 @@ dist-ssr
 # Temp files
 *.tmp
 data/db.json
+data/db.backup*.json
 
 *.tsbuildinfo

@@ -29,9 +29,13 @@ export const TopBar: React.FC = () => {
     refreshAll,
     loading,
     nwSettings,
+    persistenceMode,
   } = useAppStore();
 
   const isTvLabel = nwSettings?.labelStyle === 'tv';
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   return (
     <header
@@ -101,8 +105,50 @@ export const TopBar: React.FC = () => {
         </nav>
       </div>
 
-      {/* 2. GRUPO DERECHO: MODO DE PRECIOS, DIVISA, +OPERACIÓN, ACTUALIZAR, TEMA */}
+      {/* 2. GRUPO DERECHO: BADGE DB (SOLO LOCALHOST), MODO DE PRECIOS, DIVISA, +OPERACIÓN, ACTUALIZAR, TEMA */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexShrink: 0 }}>
+        {isLocalHost && persistenceMode && (
+          <span
+            className="mono"
+            title={
+              persistenceMode === 'kv'
+                ? 'Conectado en vivo a la base de producción (Upstash Redis). Todo cambio impacta en Vercel.'
+                : 'Modo aislado local (data/db.json). Tus pruebas no modifican producción. Usá npm run db:pull para traer datos de la web.'
+            }
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '3px 7px',
+              borderRadius: 6,
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: '0.02em',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              border:
+                persistenceMode === 'kv'
+                  ? '1px solid rgba(245, 158, 11, 0.45)'
+                  : '1px solid rgba(56, 189, 248, 0.35)',
+              background:
+                persistenceMode === 'kv'
+                  ? 'rgba(245, 158, 11, 0.12)'
+                  : 'rgba(56, 189, 248, 0.1)',
+              color: persistenceMode === 'kv' ? '#FBBF24' : '#38BDF8',
+            }}
+          >
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: '50%',
+                background: persistenceMode === 'kv' ? '#F59E0B' : '#38BDF8',
+                flexShrink: 0,
+              }}
+            />
+            {persistenceMode === 'kv' ? 'PROD DB' : 'DB Local'}
+          </span>
+        )}
         <button
           type="button"
           className="btn"

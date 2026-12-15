@@ -39,6 +39,7 @@
  * próximo pedido reintenta en vez de congelar el «sin dato».
  */
 import type { MotorFvView } from '../shared/engine/index.js';
+import { getKvCredentials } from './env.js';
 
 /** Ventana fresca del snapshot: la misma del resultado del
  *  optimizador (`CACHE_MS` en server/optimizerData.ts). */
@@ -103,18 +104,16 @@ export interface MotorFvKvStore {
   set(symbol: string, entry: MotorFvSnapshotEntry): Promise<void>;
 }
 
-const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
-const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
-
 const kvKey = (symbol: string): string => `folioprospect:fv:${symbol}`;
 
 /** KV real; sin credenciales, un almacén vacío (solo memoria). */
 export const motorFvKvStore: MotorFvKvStore = {
   async get(symbol) {
-    if (!KV_URL || !KV_TOKEN) return null;
+    const kv = getKvCredentials();
+    if (!kv) return null;
     try {
-      const res = await fetch(`${KV_URL}/get/${encodeURIComponent(kvKey(symbol))}`, {
-        headers: { Authorization: `Bearer ${KV_TOKEN}` },
+      const res = await fetch(`${kv.url}/get/${encodeURIComponent(kvKey(symbol))}`, {
+        headers: { Authorization: `Bearer ${kv.token}` },
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) return null;
@@ -127,21 +126,22 @@ export const motorFvKvStore: MotorFvKvStore = {
     }
   },
   async set(symbol, entry) {
-    if (!KV_URL || !KV_TOKEN) return;
+    const kv = getKvCredentials();
+    if (!kv) return;
     const value = JSON.stringify(entry);
     try {
       // Vencimiento en el propio KV = ventana de guarda (24 h): la
       // frescura de 15 min la juzga el `at` al leer, pero una foto
       // buena sobrevive para la regla de calidad de la v15.
       const res = await fetch(
-        `${KV_URL}/set/${encodeURIComponent(kvKey(symbol))}/${encodeURIComponent(value)}/EX/${Math.floor(MOTOR_FV_KEEP_MS / 1000)}`,
-        { method: 'POST', headers: { Authorization: `Bearer ${KV_TOKEN}` }, signal: AbortSignal.timeout(5000) }
+        `${kv.url}/set/${encodeURIComponent(kvKey(symbol))}/${encodeURIComponent(value)}/EX/${Math.floor(MOTOR_FV_KEEP_MS / 1000)}`,
+        { method: 'POST', headers: { Authorization: `Bearer ${kv.token}` }, signal: AbortSignal.timeout(5000) }
       );
       if (res.ok) return;
       // Respaldo sin EX (la frescura la juzga el `at` al leer).
-      await fetch(`${KV_URL}/set/${encodeURIComponent(kvKey(symbol))}`, {
+      await fetch(`${kv.url}/set/${encodeURIComponent(kvKey(symbol))}`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${KV_TOKEN}` },
+        headers: { Authorization: `Bearer ${kv.token}` },
         body: value,
         signal: AbortSignal.timeout(5000),
       });

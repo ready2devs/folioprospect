@@ -47,6 +47,10 @@ export interface PortfolioEvaluationResponse {
   portfolio: Portfolio;
   /** Ids borrados en el servidor (tombstones): la copia local debe purgarlos. */
   deletedIds?: string[];
+  /** Modo de persistencia activo en el servidor ('local' | 'kv'). */
+  persistence?: 'local' | 'kv';
+  /** Marca de sincronización (`db:pull`); al cambiar se adopta el servidor directo. */
+  syncEpoch?: string | null;
   quotes?: Record<string, QuoteData>;
   kpis: PortfolioKPIs;
   holdings: ComputedHolding[];
@@ -289,12 +293,32 @@ export interface PersistedLedgerState {
   version: number;
   updatedAt: number;
   isCustomized: boolean;
+  persistence?: 'local' | 'kv';
+  syncEpoch?: string | null;
   portfolioId: string;
   trades: Trade[];
   cash: CashTx[];
   dividends: DividendTx[];
   illiquid: IlliquidAsset[];
   customMeta: Record<string, AssetMeta>;
+}
+
+/**
+ * Decides whether `localStorage['fp.ledger.v1']` must be replaced directly by
+ * the server evaluation without running `planLedgerSync` uploads (for instance
+ * when switching between `local` and `kv` modes or after `npm run db:pull`).
+ */
+export function shouldAdoptServerLedgerDirectly(
+  persisted: Pick<PersistedLedgerState, 'persistence' | 'syncEpoch'>,
+  server: { persistence?: 'local' | 'kv'; syncEpoch?: string | null }
+): boolean {
+  if (server.persistence && persisted.persistence !== server.persistence) {
+    return true;
+  }
+  if (server.syncEpoch && persisted.syncEpoch !== server.syncEpoch) {
+    return true;
+  }
+  return false;
 }
 
 export function loadPersistedLedger(): PersistedLedgerState | null {
@@ -308,6 +332,14 @@ export function loadPersistedLedger(): PersistedLedgerState | null {
         version: 1,
         updatedAt: parsed.updatedAt || Date.now(),
         isCustomized: Boolean(parsed.isCustomized),
+        persistence:
+          parsed.persistence === 'local' || parsed.persistence === 'kv'
+            ? parsed.persistence
+            : undefined,
+        syncEpoch:
+          typeof parsed.syncEpoch === 'string' || parsed.syncEpoch === null
+            ? parsed.syncEpoch
+            : undefined,
         portfolioId: parsed.portfolioId || '2bb80f7315764422a5347e8d38503f4e',
         trades: parsed.trades || [],
         cash: parsed.cash || [],
@@ -873,17 +905,19 @@ export const api = {
     // Always fetch live crypto prices client-side (server may be blocked by Binance on Vercel)
     const liveCrypto = await fetchLiveCryptoQuotes([...allSymbols]);
 
-    if (!persisted) {
+    if (!persisted || shouldAdoptServerLedgerDirectly(persisted, serverEval)) {
       savePersistedLedger({
         version: 1,
         updatedAt: Date.now(),
         isCustomized: false,
+        persistence: serverEval.persistence,
+        syncEpoch: serverEval.syncEpoch ?? null,
         portfolioId: serverEval.portfolio.id,
         trades: serverEval.portfolio.trades || [],
         cash: serverEval.portfolio.cash || [],
         dividends: serverEval.portfolio.dividends || [],
         illiquid: serverEval.portfolio.illiquid || [],
-        customMeta: {},
+        customMeta: persisted?.customMeta || {},
       });
       return patchCryptoInEvaluation(serverEval, liveCrypto);
     }
@@ -932,6 +966,8 @@ export const api = {
         version: 1,
         updatedAt: Date.now(),
         isCustomized: false,
+        persistence: finalEval.persistence,
+        syncEpoch: finalEval.syncEpoch ?? null,
         portfolioId: finalEval.portfolio.id,
         trades: finalEval.portfolio.trades || [],
         cash: finalEval.portfolio.cash || [],

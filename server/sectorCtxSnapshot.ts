@@ -24,6 +24,7 @@
  * sostiene las mismas reglas dentro del proceso.
  */
 import type { SectorContext } from './sectorContext.js';
+import { getKvCredentials } from './env.js';
 
 export const SECTOR_CTX_FRESH_MS = 6 * 3600 * 1000;
 export const SECTOR_CTX_KEEP_MS = 24 * 3600 * 1000;
@@ -67,15 +68,9 @@ export interface SectorCtxKvStore {
   set(key: string, entry: SectorCtxSnapshotEntry, ttlSeconds: number): Promise<void>;
 }
 
-function kvConfig(): { url: string; token: string } | null {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? { url: url.replace(/\/$/, ''), token } : null;
-}
-
 export const sectorCtxKvStore: SectorCtxKvStore = {
   async get(key) {
-    const cfg = kvConfig();
+    const cfg = getKvCredentials();
     if (!cfg) return null;
     try {
       const res = await fetch(`${cfg.url}/get/${encodeURIComponent(KV_KEY_PREFIX + key)}`, {
@@ -99,7 +94,7 @@ export const sectorCtxKvStore: SectorCtxKvStore = {
     }
   },
   async set(key, entry, ttlSeconds) {
-    const cfg = kvConfig();
+    const cfg = getKvCredentials();
     if (!cfg) return;
     const value = encodeURIComponent(JSON.stringify(entry));
     const fullKey = encodeURIComponent(KV_KEY_PREFIX + key);

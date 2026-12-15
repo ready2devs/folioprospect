@@ -16,7 +16,12 @@ export const MobileHeader: React.FC = () => {
     setSearchOpen,
     refreshAll,
     loading,
+    persistenceMode,
   } = useAppStore();
+
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
   return (
     <header
@@ -45,6 +50,35 @@ export const MobileHeader: React.FC = () => {
 
       {/* Controles compactos sin desborde */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 3, flexShrink: 0 }}>
+        {isLocalHost && persistenceMode && (
+          <span
+            className="mono"
+            title={
+              persistenceMode === 'kv'
+                ? 'Conectado en vivo a la base de producción (Upstash Redis).'
+                : 'Modo aislado local (data/db.json).'
+            }
+            style={{
+              padding: '2px 5px',
+              borderRadius: 5,
+              fontSize: 9,
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+              border:
+                persistenceMode === 'kv'
+                  ? '1px solid rgba(245, 158, 11, 0.45)'
+                  : '1px solid rgba(56, 189, 248, 0.35)',
+              background:
+                persistenceMode === 'kv'
+                  ? 'rgba(245, 158, 11, 0.12)'
+                  : 'rgba(56, 189, 248, 0.1)',
+              color: persistenceMode === 'kv' ? '#FBBF24' : '#38BDF8',
+            }}
+          >
+            {persistenceMode === 'kv' ? 'PROD' : 'LOCAL'}
+          </span>
+        )}
         {/* Buscador rápido */}
         <button
           type="button"

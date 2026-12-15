@@ -4,9 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev:api": "tsx server/index.ts",
+    "dev:api": "tsx server/index.ts --mode=local",
+    "dev:api:live": "tsx server/index.ts --mode=remote",
     "dev:web": "vite --port 5173 --host 127.0.0.1",
     "dev": "concurrently -k -n API,WEB \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:live": "concurrently -k -n API-PROD,WEB \"npm:dev:api:live\" \"npm:dev:web\"",
+    "db:pull": "tsx server/dbPull.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 5173 --host 127.0.0.1",
     "test": "vitest run"

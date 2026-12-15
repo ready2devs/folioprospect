@@ -5,6 +5,7 @@ import {
   refreshDatabase,
   hydrateDatabase,
   kvConfigured,
+  getDataMode,
   loadSeedHistory,
   loadSeedCalendar,
   loadTvReference,
@@ -102,6 +103,8 @@ export async function registerRoutes(app: Express): Promise<void> {
       service: 'FolioProspect SDD API',
       portfoliosCount: db.portfolios.length,
       updatedAt: db.updatedAt,
+      persistence: kvConfigured() ? 'kv' : 'local',
+      dataMode: getDataMode(),
     });
   });
 
@@ -343,6 +346,8 @@ export async function registerRoutes(app: Express): Promise<void> {
     res.json({
       portfolio,
       deletedIds: Object.keys(db.tombstones || {}),
+      persistence: kvConfigured() ? 'kv' : 'local',
+      syncEpoch: db.syncEpoch ?? null,
       quotes: quotesMap,
       kpis: ledger.kpis,
       holdings: ledger.holdings,

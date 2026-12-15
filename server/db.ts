@@ -22,6 +22,8 @@ import {
   normalizeWatchlistSeenSiglas,
 } from '../shared/engine/watchlist.js';
 
+import { getDataMode, getKvCredentials } from './env.js';
+
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const SEED_DIR = path.join(DATA_DIR, 'seed');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
@@ -34,24 +36,25 @@ const DB_PATH = path.join(DATA_DIR, 'db.json');
 // unchanged: data/db.json on disk with a /tmp fallback.
 // ---------------------------------------------------------------------------
 const KV_KEY = 'folioprospect:db';
-const KV_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '';
-const KV_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '';
+
+export { getDataMode };
 
 export function kvConfigured(): boolean {
-  return Boolean(KV_URL && KV_TOKEN);
+  return Boolean(getKvCredentials());
 }
 
 let hydratedDb: DatabaseSchema | null = null;
 
 async function kvGetDb(): Promise<DatabaseSchema | null> {
-  if (!kvConfigured()) return null;
+  const kv = getKvCredentials();
+  if (!kv) return null;
   // Dos intentos: un fallo transitorio de red no debe tratarse como «KV
   // vacío», porque el arranque sin hidratación siembra la base local sobre
   // la durable y una relectura fallida deja a la instancia con su foto vieja.
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(`${KV_URL}/get/${encodeURIComponent(KV_KEY)}`, {
-        headers: { Authorization: `Bearer ${KV_TOKEN}` },
+      const res = await fetch(`${kv.url}/get/${encodeURIComponent(KV_KEY)}`, {
+        headers: { Authorization: `Bearer ${kv.token}` },
         signal: AbortSignal.timeout(5000),
       });
       if (!res.ok) continue;
@@ -68,11 +71,12 @@ async function kvGetDb(): Promise<DatabaseSchema | null> {
 }
 
 async function kvSetDb(db: DatabaseSchema): Promise<void> {
-  if (!kvConfigured()) return;
+  const kv = getKvCredentials();
+  if (!kv) return;
   try {
-    await fetch(`${KV_URL}/set/${encodeURIComponent(KV_KEY)}`, {
+    await fetch(`${kv.url}/set/${encodeURIComponent(KV_KEY)}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${KV_TOKEN}` },
+      headers: { Authorization: `Bearer ${kv.token}` },
       body: JSON.stringify(db),
       signal: AbortSignal.timeout(5000),
     });
@@ -104,6 +108,9 @@ export interface DatabaseSchema {
   /** Ajustes de patrimonio neto (Reserva, cash de broker, overrides de FX)
    *  sincronizados entre dispositivos; gana la modificación más reciente. */
   nwSettings: { data: NwSettings; updatedAt: number } | null;
+  /** Marca de sincronización local (`db:pull`): cuando cambia, el navegador
+   *  adopta el ledger del servidor sin re-subir entradas viejas de localStorage. */
+  syncEpoch?: string;
 }
 
 /** Completa los campos que una base persistida anterior a esta versión no
@@ -370,6 +377,7 @@ export async function refreshDatabase(db: DatabaseSchema): Promise<boolean> {
   db.assetMeta = fresh.assetMeta;
   db.tombstones = fresh.tombstones;
   db.nwSettings = fresh.nwSettings;
+  db.syncEpoch = fresh.syncEpoch;
   db.updatedAt = fresh.updatedAt;
   hydratedDb = db;
   return true;
