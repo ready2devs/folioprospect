@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAppStore } from '@/store';
 import { api } from '@/api';
 import { Donut } from '@/components/ui/Donut';
+import { distributionMembers } from './distributionMembers';
 import { formatMoney, formatNumber, formatPct } from '@shared/engine/format';
 import { applyMoneyDelta, tradeMoneyEffect } from '@shared/engine/tradeMoney';
 import type { ProjectionResult } from '@shared/engine/types';
@@ -79,6 +80,7 @@ export const PortfolioView: React.FC = () => {
   const [changeMode, setChangeMode] = useState<'value' | 'performance'>('performance');
   const [selectedPeriod, setSelectedPeriod] = useState<'1M' | '3M' | '6M' | 'YTD' | '1Y' | 'ALL'>('3M');
   const [distTab, setDistTab] = useState<'assets' | 'assetTypes' | 'sectors' | 'currency'>('assetTypes');
+  const [expandedDistKey, setExpandedDistKey] = useState<string | null>(null);
   const [divFilter, setDivFilter] = useState<'ex' | 'pay'>('ex');
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [holdSort, setHoldSort] = useState<'value' | 'allocation' | 'unrealized' | 'daily' | 'ticker'>('value');
@@ -260,6 +262,10 @@ export const PortfolioView: React.FC = () => {
       : distTab === 'currency'
       ? distribution.currency
       : distribution.assetTypes;
+
+  const toggleDistRow = (key: string) =>
+    setExpandedDistKey((cur) => (cur === key ? null : key));
+  const selectedDistRow = distRows.find((r: any) => r.key === expandedDistKey) || null;
 
   const renderPortfolioChart = () => {
     const W = chartWidth;
@@ -1002,12 +1008,16 @@ export const PortfolioView: React.FC = () => {
                     key={k}
                     className={`seg-btn ${distTab === k ? 'active' : ''}`}
                     style={{ flexShrink: 0 }}
-                    onClick={() => setDistTab(k)}
+                    onClick={() => { setDistTab(k); setExpandedDistKey(null); }}
                   >
                     {lbl}
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', margin: '-4px 0 10px' }}>
+              Tocá un segmento de la dona o una fila para ver las posiciones que lo componen.
             </div>
 
             <div
@@ -1023,7 +1033,14 @@ export const PortfolioView: React.FC = () => {
                 <Donut
                   rows={distRows}
                   totalCount={holdings.length}
-                  centerSubtitle="Liquid assets"
+                  centerTitle={
+                    selectedDistRow
+                      ? `${selectedDistRow.allocation.toFixed(1)}%`
+                      : undefined
+                  }
+                  centerSubtitle={selectedDistRow ? selectedDistRow.label : 'Liquid assets'}
+                  selectedKey={expandedDistKey}
+                  onSelect={(row) => toggleDistRow(row.key)}
                 />
               </div>
 
@@ -1049,35 +1066,209 @@ export const PortfolioView: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {distRows.map((r: any) => (
-                      <tr key={r.key}>
-                        <td>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                            <span
-                              style={{
-                                width: 10,
-                                height: 10,
-                                borderRadius: 3,
-                                background: r.color,
-                                display: 'inline-block',
-                                flexShrink: 0,
-                              }}
-                            />
-                            <strong>{r.label}</strong>
-                            <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                              ({r.count})
-                            </span>
-                          </span>
-                        </td>
-                        <td className="num-col">
-                          {formatMoney(r.value, currency, fxRates)}
-                        </td>
-                        <td className="num-col">{r.allocation.toFixed(2)}%</td>
-                        <td className={`num-col ${r.unrealizedGain >= 0 ? 'pos' : 'neg'}`}>
-                          {formatMoney(r.unrealizedGain, currency, fxRates, { signed: true })}
-                        </td>
-                      </tr>
-                    ))}
+                    {distRows.map((r: any) => {
+                      const expanded = expandedDistKey === r.key;
+                      const members = expanded
+                        ? distributionMembers(distTab, r, holdings, {
+                            portfolioCurrency: portfolio.currency,
+                            illiquid: portfolio.illiquid,
+                            freeCash: kpis.freeCash,
+                          })
+                        : [];
+                      return (
+                        <React.Fragment key={r.key}>
+                          <tr
+                            onClick={() => toggleDistRow(r.key)}
+                            aria-expanded={expanded}
+                            title={
+                              expanded
+                                ? 'Ocultar posiciones'
+                                : `Ver posiciones de ${r.label}`
+                            }
+                            style={{
+                              cursor: 'pointer',
+                              background: expanded ? 'var(--bg-hover)' : undefined,
+                            }}
+                          >
+                            <td>
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                }}
+                              >
+                                {expanded ? (
+                                  <ChevronDown
+                                    size={14}
+                                    style={{ flexShrink: 0, color: 'var(--text-muted)' }}
+                                  />
+                                ) : (
+                                  <ChevronRight
+                                    size={14}
+                                    style={{ flexShrink: 0, color: 'var(--text-muted)' }}
+                                  />
+                                )}
+                                <span
+                                  style={{
+                                    width: 10,
+                                    height: 10,
+                                    borderRadius: 3,
+                                    background: r.color,
+                                    display: 'inline-block',
+                                    flexShrink: 0,
+                                  }}
+                                />
+                                <strong>{r.label}</strong>
+                                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                  ({r.count})
+                                </span>
+                              </span>
+                            </td>
+                            <td className="num-col">
+                              {formatMoney(r.value, currency, fxRates)}
+                            </td>
+                            <td className="num-col">{r.allocation.toFixed(2)}%</td>
+                            <td
+                              className={`num-col ${r.unrealizedGain >= 0 ? 'pos' : 'neg'}`}
+                            >
+                              {formatMoney(r.unrealizedGain, currency, fxRates, {
+                                signed: true,
+                              })}
+                            </td>
+                          </tr>
+                          {expanded && (
+                            <tr>
+                              <td colSpan={4} style={{ padding: '4px 10px 10px 32px' }}>
+                                {members.length === 0 ? (
+                                  <div
+                                    style={{
+                                      fontSize: 12,
+                                      color: 'var(--text-muted)',
+                                      padding: '6px 0',
+                                    }}
+                                  >
+                                    Sin posiciones para mostrar en este grupo.
+                                  </div>
+                                ) : (
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      flexDirection: 'column',
+                                    }}
+                                  >
+                                    {members.map((m) => {
+                                      const shareOfGroup =
+                                        r.value > 0 ? (m.value / r.value) * 100 : 0;
+                                      return (
+                                        <div
+                                          key={m.key}
+                                          onClick={
+                                            m.symbol
+                                              ? (e) => {
+                                                  e.stopPropagation();
+                                                  openHoldingMenu(m.symbol);
+                                                }
+                                              : undefined
+                                          }
+                                          title={
+                                            m.symbol
+                                              ? `Abrir ${m.ticker}`
+                                              : undefined
+                                          }
+                                          style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 10,
+                                            padding: '7px 2px',
+                                            borderBottom:
+                                              '1px solid var(--border-subtle)',
+                                            cursor: m.symbol ? 'pointer' : 'default',
+                                            minWidth: 0,
+                                          }}
+                                        >
+                                          <span className="ticker-avatar">
+                                            {m.ticker[0]}
+                                          </span>
+                                          <div style={{ flex: 1, minWidth: 0 }}>
+                                            <div
+                                              className="mono"
+                                              style={{ fontWeight: 700, fontSize: 12.5 }}
+                                            >
+                                              {m.ticker}
+                                              {m.qty != null && (
+                                                <span
+                                                  style={{
+                                                    fontWeight: 400,
+                                                    fontSize: 11,
+                                                    color: 'var(--text-muted)',
+                                                    marginLeft: 6,
+                                                  }}
+                                                >
+                                                  ×{' '}
+                                                  {formatNumber(
+                                                    m.qty,
+                                                    m.qty % 1 === 0 ? 0 : 4
+                                                  )}
+                                                </span>
+                                              )}
+                                            </div>
+                                            <div
+                                              style={{
+                                                fontSize: 11,
+                                                color: 'var(--text-secondary)',
+                                                overflow: 'hidden',
+                                                textOverflow: 'ellipsis',
+                                                whiteSpace: 'nowrap',
+                                              }}
+                                            >
+                                              {m.name}
+                                            </div>
+                                          </div>
+                                          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                            <div
+                                              className="mono"
+                                              style={{ fontWeight: 700, fontSize: 12.5 }}
+                                            >
+                                              {formatMoney(m.value, currency, fxRates)}
+                                            </div>
+                                            <div
+                                              className="mono"
+                                              style={{
+                                                fontSize: 10.5,
+                                                color: 'var(--text-muted)',
+                                              }}
+                                            >
+                                              {shareOfGroup.toFixed(1)}% del grupo ·{' '}
+                                              {m.allocation.toFixed(2)}% del portafolio
+                                            </div>
+                                            <div
+                                              className={`mono ${
+                                                m.unrealizedGain >= 0 ? 'pos' : 'neg'
+                                              }`}
+                                              style={{ fontSize: 10.5 }}
+                                            >
+                                              {formatMoney(
+                                                m.unrealizedGain,
+                                                currency,
+                                                fxRates,
+                                                { signed: true }
+                                              )}
+                                              {m.unrealizedPct != null &&
+                                                ` (${formatPct(m.unrealizedPct)})`}
+                                            </div>
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
