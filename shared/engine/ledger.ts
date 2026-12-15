@@ -10,6 +10,29 @@ import { cleanTicker } from './format.js';
 
 const DR_DEFAULT_SET = new Set(['NYSE:TSM', 'NASDAQ:SIMO', 'NASDAQ:HSAI', 'NYSE:VIST']);
 
+/** Valor de mercado máximo (USD) para considerar polvo residual de redondeo del broker. */
+export const CLOSING_DUST_USD = 0.05;
+/** Fracción máxima remanente tras una venta para considerarla cierre total por redondeo (0,1%). */
+export const CLOSING_DUST_REL_QTY = 1e-3;
+
+/**
+ * Determina si el remanente tras una venta es polvo fraccionario de redondeo
+ * del broker (ej. comprar 18,312309 y vender 18,312279123 → 0,000029877 acc.,
+ * ~US$ 0,0026). Exige tanto remanente relativo < 0,1% de la posición previa
+ * como valor residual < US$ 0,05 al precio de la operación.
+ */
+export function isClosingDust(
+  remainingQty: number,
+  prevQty: number,
+  unitPriceUsd: number
+): boolean {
+  if (remainingQty <= 1e-7) return true;
+  if (prevQty <= 1e-9 || unitPriceUsd <= 0) return false;
+  const rel = remainingQty / prevQty;
+  const remUsd = remainingQty * unitPriceUsd;
+  return rel < CLOSING_DUST_REL_QTY && remUsd < CLOSING_DUST_USD;
+}
+
 export function resolveAssetMeta(
   symbol: string,
   metaMap: Record<string, AssetMeta>
@@ -102,15 +125,24 @@ export function evaluateLedger(
       totalCommissions += comm;
     } else if (st.qty > 1e-9) {
       // Venta con posición abierta. El costo removido nunca supera la base
-      // invertida: vender una fracción apenas mayor que la posición
-      // registrada (redondeos del broker) cierra la posición sin inventar
-      // base negativa.
-      const avgCost = st.invested / st.qty;
-      const costRemoved = Math.min(avgCost * t.qty, st.invested);
+      // invertida: vender una fracción apenas mayor o apenas menor por
+      // redondeos del broker (polvo residual < 0,1% y < US$ 0,05) cierra la
+      // posición completa sin dejar saldos fantasma de US$ 0.
+      const prevQty = st.qty;
+      const avgCost = st.invested / prevQty;
+      const rawRemainingQty = Math.max(0, prevQty - t.qty);
+      const unitPriceUsd = t.price * fx;
+      const closedByDust = isClosingDust(rawRemainingQty, prevQty, unitPriceUsd);
+      const costRemoved = closedByDust
+        ? st.invested
+        : Math.min(avgCost * t.qty, st.invested);
       const saleProceeds = grossUsd - comm;
       st.realized += saleProceeds - costRemoved;
-      st.invested = Math.max(0, st.invested - costRemoved);
-      st.qty = Math.max(0, st.qty - t.qty);
+      st.invested = closedByDust ? 0 : Math.max(0, st.invested - costRemoved);
+      st.qty = closedByDust ? 0 : rawRemainingQty;
+      if (st.qty === 0) {
+        st.hasBuy = false;
+      }
       st.commissions += comm;
       totalSellCashIn += saleProceeds;
       totalCommissions += comm;
@@ -178,8 +210,11 @@ export function evaluateLedger(
     const extTime = isCrypto ? undefined : q?.extTime;
     const extSession = isCrypto ? undefined : q?.extSession;
 
-    if (st.qty > 1e-7) {
-      const value = st.qty * lastPrice;
+    const value = st.qty * lastPrice;
+    const isOpenPosition =
+      st.qty > 1e-7 && !(value < CLOSING_DUST_USD && st.invested < CLOSING_DUST_USD);
+
+    if (isOpenPosition) {
       const prevVal = st.qty * prevClose;
       const uVal = value - st.invested;
       const uPct = st.invested > 0 ? (uVal / st.invested) * 100 : 0;

@@ -6,6 +6,7 @@ import type {
   QuoteData,
 } from './types.js';
 import { cleanTicker, tvToYahooSymbol } from './format.js';
+import { isClosingDust } from './ledger.js';
 
 export type PriceHistoryMap = Record<string, [number, number][]>; // symbol -> [unixSec, close][]
 
@@ -153,8 +154,14 @@ export function buildPortfolioSeries(
       } else {
         const curQty = qtyMap[tr.symbol] || 0;
         const avg = curQty > 1e-9 ? (investedMap[tr.symbol] || 0) / curQty : 0;
-        investedMap[tr.symbol] = Math.max(0, (investedMap[tr.symbol] || 0) - avg * tr.qty);
-        qtyMap[tr.symbol] = Math.max(0, curQty - tr.qty);
+        const nextQty = Math.max(0, curQty - tr.qty);
+        if (curQty > 1e-9 && isClosingDust(nextQty, curQty, tr.price * fx)) {
+          qtyMap[tr.symbol] = 0;
+          investedMap[tr.symbol] = 0;
+        } else {
+          investedMap[tr.symbol] = Math.max(0, (investedMap[tr.symbol] || 0) - avg * tr.qty);
+          qtyMap[tr.symbol] = nextQty;
+        }
         cashBalance += gross - comm;
         dayTradeFlow -= gross;
       }

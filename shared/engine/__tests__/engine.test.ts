@@ -149,6 +149,85 @@ describe('FolioProspect Financial Engine — TradingView REA Parity', () => {
     expect(closed!.realizedGain).toBeCloseTo(expected, 2);
   });
 
+  it('closes the position when a full sell leaves negligible broker-rounding dust (CRDO regression)', () => {
+    const t0 = Date.UTC(2026, 5, 16, 13, 30, 0);
+    const t1 = Date.UTC(2026, 6, 29, 13, 30, 0);
+    const t2 = Date.UTC(2026, 8, 2, 13, 30, 0);
+    const t3 = Date.UTC(2026, 11, 14, 19, 42, 0);
+    const portfolio: Portfolio = {
+      ...buildSeedPortfolio(),
+      trades: [
+        { id: 1, time: t0, symbol: 'NASDAQ:CRDO', isBuy: true, qty: 8.119465, price: 245.94, commission: 0, comment: '' },
+        { id: 2, time: t1, symbol: 'NASDAQ:CRDO', isBuy: true, qty: 7.101844, price: 180.08, commission: 0, comment: '' },
+        { id: 3, time: t2, symbol: 'NASDAQ:CRDO', isBuy: true, qty: 3.091, price: 162.14, commission: 0, comment: '' },
+        { id: 4, time: t3, symbol: 'NASDAQ:CRDO', isBuy: false, qty: 18.312279123, price: 86.7101, commission: 3.18, comment: '' },
+      ],
+    };
+
+    const res = evaluateLedger(portfolio, metaMap, {
+      'NASDAQ:CRDO': {
+        symbol: 'NASDAQ:CRDO',
+        price: 86.71,
+        prevClose: 88,
+        change: -1.29,
+        changePct: -1.47,
+        currency: 'USD',
+      },
+    });
+    expect(res.holdings.find((h) => h.symbol === 'NASDAQ:CRDO')).toBeUndefined();
+    const closed = res.closedHoldings.find((h) => h.symbol === 'NASDAQ:CRDO');
+    expect(closed).toBeDefined();
+    expect(closed!.qty).toBe(0);
+    expect(closed!.value).toBe(0);
+
+    const totalCost = 8.119465 * 245.94 + 7.101844 * 180.08 + 3.091 * 162.14;
+    const saleNet = 18.312279123 * 86.7101 - 3.18;
+    // Closed holding subtracts commissions once more per ledger convention.
+    expect(closed!.realizedGain).toBeCloseTo(saleNet - totalCost - 3.18, 2);
+
+    const series = buildPortfolioSeries(
+      portfolio,
+      {
+        'NASDAQ:CRDO': [
+          [t0 / 1000, 245.94],
+          [t1 / 1000, 180.08],
+          [t2 / 1000, 162.14],
+          [t3 / 1000, 86.71],
+        ],
+        'SP:SPX': [
+          [t0 / 1000, 5400],
+          [t3 / 1000, 6000],
+        ],
+      },
+      {},
+      'SP:SPX'
+    );
+    const lastDay = series.daily[series.daily.length - 1];
+    expect(lastDay.holdingsValue).toBe(0);
+  });
+
+  it('does NOT discard genuine small crypto, crashed stocks, or partial sales as dust', () => {
+    const t0 = 1_700_000_000_000;
+    const portfolio: Portfolio = {
+      ...buildSeedPortfolio(),
+      trades: [
+        { id: 1, time: t0, symbol: 'BINANCE:BTCUSDT', isBuy: true, qty: 0.001, price: 80000, commission: 0, comment: '' },
+        { id: 2, time: t0, symbol: 'NASDAQ:CRASH', isBuy: true, qty: 10, price: 50, commission: 0, comment: '' },
+        { id: 3, time: t0, symbol: 'NASDAQ:PART', isBuy: true, qty: 10, price: 20, commission: 0, comment: '' },
+        { id: 4, time: t0 + 86400000, symbol: 'NASDAQ:PART', isBuy: false, qty: 9.5, price: 25, commission: 0, comment: '' },
+      ],
+    };
+    const res = evaluateLedger(portfolio, metaMap, {
+      'BINANCE:BTCUSDT': { symbol: 'BINANCE:BTCUSDT', price: 80000, prevClose: 80000, change: 0, changePct: 0, currency: 'USD' },
+      'NASDAQ:CRASH': { symbol: 'NASDAQ:CRASH', price: 0.002, prevClose: 0.002, change: 0, changePct: 0, currency: 'USD' },
+      'NASDAQ:PART': { symbol: 'NASDAQ:PART', price: 25, prevClose: 25, change: 0, changePct: 0, currency: 'USD' },
+    });
+
+    expect(res.holdings.find((h) => h.symbol === 'BINANCE:BTCUSDT')?.qty).toBeCloseTo(0.001, 6);
+    expect(res.holdings.find((h) => h.symbol === 'NASDAQ:CRASH')?.qty).toBe(10);
+    expect(res.holdings.find((h) => h.symbol === 'NASDAQ:PART')?.qty).toBeCloseTo(0.5, 6);
+  });
+
   it('computes Morningstar-style Fair Value and 10/20Y Monte Carlo projections', () => {
     const fv = computeFairValue({
       symbol: 'NASDAQ:NVDA',
