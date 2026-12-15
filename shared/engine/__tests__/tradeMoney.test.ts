@@ -6,6 +6,8 @@ import {
   applyMoneyDelta,
   saleDestinationFromComment,
   purchaseSourceFromComment,
+  editSaleDestinationForTrade,
+  editPurchaseSourceForTrade,
   stripFundsAnnotation,
 } from '../index.js';
 import type { Trade } from '../types.js';
@@ -122,5 +124,29 @@ describe('tradeMoney — efecto monetario y reversión al editar/eliminar', () =
         trade({ isBuy: true, qty: 1, price: 10, comment: 'Origen compra: fondos de fuera del portafolio' })
       )
     ).toBeNull();
+  });
+
+  it('al editar operación sin anotación previa (ej. CRDO rotada), precarga exit/external para no duplicar efectivo', () => {
+    const legacyComment =
+      'ARQ venta total CRDO 14-dic-2026 16:42, neto US$1.584,67. Rotación a SIMO+AVGO.';
+    expect(editSaleDestinationForTrade(legacyComment)).toBe('exit');
+    expect(editSaleDestinationForTrade(undefined)).toBe('exit');
+    expect(editPurchaseSourceForTrade(legacyComment)).toBe('external');
+    expect(editPurchaseSourceForTrade('')).toBe('external');
+  });
+
+  it('al editar operación con anotación previa, conserva el destino/origen original', () => {
+    expect(
+      editSaleDestinationForTrade('nota · Destino venta: efectivo líquido en el broker')
+    ).toBe('broker');
+    expect(editSaleDestinationForTrade('Destino venta: reserva de efectivo')).toBe('reserve');
+    expect(editSaleDestinationForTrade('Destino venta: sale del portafolio')).toBe('exit');
+    expect(
+      editPurchaseSourceForTrade('Origen compra: efectivo líquido en el broker')
+    ).toBe('broker');
+    expect(editPurchaseSourceForTrade('Origen compra: reserva de efectivo')).toBe('reserve');
+    expect(
+      editPurchaseSourceForTrade('Origen compra: fondos de fuera del portafolio')
+    ).toBe('external');
   });
 });

@@ -23,8 +23,8 @@ import {
 } from '@shared/engine/purchaseFunds';
 import {
   applyMoneyDelta,
-  purchaseSourceFromComment,
-  saleDestinationFromComment,
+  editPurchaseSourceForTrade,
+  editSaleDestinationForTrade,
   stripFundsAnnotation,
   tradeMoneyEffect,
 } from '@shared/engine/tradeMoney';
@@ -844,8 +844,8 @@ export const AddDialog: React.FC = () => {
       setCommission(String(t.commission || 0));
       setDateStr(new Date(t.time).toISOString().slice(0, 10));
       setComment(stripFundsAnnotation(t.comment));
-      setSaleDestination(saleDestinationFromComment(t.comment) ?? 'broker');
-      setPurchaseSource(purchaseSourceFromComment(t.comment) ?? 'broker');
+      setSaleDestination(editSaleDestinationForTrade(t.comment));
+      setPurchaseSource(editPurchaseSourceForTrade(t.comment));
       return;
     }
     if (addModalPrefill?.side) {

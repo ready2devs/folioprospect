@@ -50,6 +50,23 @@ export function purchaseSourceFromComment(
   return null;
 }
 
+/** Destino inicial al EDITAR una venta existente: si la operación no tenía
+ *  anotación (histórica o importada), nunca movió saldo automáticamente y debe
+ *  precargar 'exit' para no sumar efectivo dos veces al re-guardar. */
+export function editSaleDestinationForTrade(
+  comment: string | null | undefined
+): SaleProceedsDestination {
+  return saleDestinationFromComment(comment) ?? 'exit';
+}
+
+/** Origen inicial al EDITAR una compra existente: si no tenía anotación,
+ *  precarga 'external' para no descontar efectivo dos veces al re-guardar. */
+export function editPurchaseSourceForTrade(
+  comment: string | null | undefined
+): PurchaseFundsSource {
+  return purchaseSourceFromComment(comment) ?? 'external';
+}
+
 /** Quita del comentario la anotación de destino/origen (para mostrar el
  *  texto libre del dueño al editar, sin duplicarla al re-guardar). */
 export function stripFundsAnnotation(comment: string | null | undefined): string {
