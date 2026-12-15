@@ -124,9 +124,7 @@ export const Donut: React.FC<DonutProps> = ({
             color: 'var(--text-secondary)',
             marginTop: 2,
             maxWidth: '100%',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
+            lineHeight: 1.2,
           }}
         >
           {centerSubtitle}
